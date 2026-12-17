@@ -1,0 +1,78 @@
+{{define "content"}}
+<div class="cs-op-wrap"
+     data-page="settings"
+     data-action-save-settings="{{.Plugin.ActionURL "save_settings"}}"
+     data-action-account-status="{{.Plugin.ActionURL "account_status"}}"
+     data-action-list-formats="{{.Plugin.ActionURL "list_formats"}}">
+
+  <div class="cs-op-header">
+    <div>
+      <h1>Converter Studio — API Settings</h1>
+      <p class="cs-op-muted">
+        Configure your Converter Studio API key and credit ceiling. Settings are saved with owner-only
+        <code>0600</code> permissions strictly outside <code>/var/www/html</code>.
+        Generate API keys at
+        <a href="https://converter.studio/account#api-keys" target="_blank" rel="noopener noreferrer">converter.studio/account#api-keys</a>.
+      </p>
+    </div>
+  </div>
+
+  <div id="cs-op-status" class="cs-op-alert" hidden></div>
+
+  <div class="cs-op-card">
+    <h2>Connection &amp; Credit Guard</h2>
+    <p class="cs-op-muted">Saved API key: <code id="cs-op-masked-key">(checking...)</code></p>
+    <form id="cs-op-settings-form">
+      <div class="cs-op-field">
+        <label for="cs-op-api-key">Converter Studio API Key (leave blank to keep existing key)</label>
+        <input type="password" id="cs-op-api-key" name="api_key" autocomplete="off" placeholder="cvs_live_...">
+      </div>
+
+      <div class="cs-op-grid">
+        <div class="cs-op-field">
+          <label for="cs-op-base-url">API Base URL (HTTPS required)</label>
+          <input type="url" id="cs-op-base-url" name="base_url" value="https://converter.studio/api" required>
+        </div>
+        <div class="cs-op-field">
+          <label for="cs-op-settings-max-credits">Default Max Credits</label>
+          <input type="number" id="cs-op-settings-max-credits" name="max_credits" min="0" max="100000" value="20">
+        </div>
+        <div class="cs-op-field">
+          <label for="cs-op-settings-out-dir">Default Output Directory</label>
+          <input type="text" id="cs-op-settings-out-dir" name="default_output_dir" value="converted">
+        </div>
+      </div>
+
+      <button type="submit" class="cs-op-btn">Save Settings</button>
+      <button type="button" id="cs-op-test-btn" class="cs-op-btn cs-op-btn-secondary">Check Account &amp; Formats</button>
+    </form>
+  </div>
+
+  <div class="cs-op-card">
+    <h2>Account &amp; API Diagnostics</h2>
+    <div id="cs-op-account-details" class="cs-op-muted">Click "Check Account &amp; Formats" to verify your API key and credit balance.</div>
+    <p class="cs-op-muted" style="margin-top:10px;">
+      Client identifier sent on every API request: <code>X-Converter-Studio-Client: openpanel/1.0.0</code>.
+      You may also provide <code>CONVERTER_STUDIO_API_KEY</code> in your PHP container environment instead of saving a key on disk.
+    </p>
+  </div>
+</div>
+
+<style>
+.cs-op-wrap{max-width:860px;margin:0 auto;padding:12px 0;font-family:inherit}
+.cs-op-header{margin-bottom:14px}
+.cs-op-card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:18px;margin-bottom:16px}
+.cs-op-card h2{margin:0 0 12px;font-size:1.05rem}
+.cs-op-muted{color:#64748b;font-size:.9rem}
+.cs-op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cs-op-field{margin-bottom:12px}
+.cs-op-field label{display:block;font-size:.88rem;font-weight:600;margin-bottom:4px}
+.cs-op-field input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:.92rem}
+.cs-op-btn{background:#2563eb;color:#fff;border:none;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:.9rem;margin-right:8px}
+.cs-op-btn-secondary{background:#475569}
+.cs-op-alert{padding:12px 14px;border-radius:6px;margin-bottom:14px;font-size:.92rem}
+.cs-op-ok{background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46}
+.cs-op-err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b}
+</style>
+<script src="{{.Plugin.Static "app.js"}}" defer></script>
+{{end}}

@@ -1,0 +1,148 @@
+{{define "content"}}
+<div class="cs-op-wrap"
+     data-action-list-files="{{.Plugin.ActionURL "list_files"}}"
+     data-action-list-formats="{{.Plugin.ActionURL "list_formats"}}"
+     data-action-convert-file="{{.Plugin.ActionURL "convert_file"}}"
+     data-action-confirm-conversion="{{.Plugin.ActionURL "confirm_conversion"}}"
+     data-action-account-status="{{.Plugin.ActionURL "account_status"}}">
+
+  <div class="cs-op-header">
+    <div>
+      <h1>Converter Studio</h1>
+      <p class="cs-op-muted">
+        Convert website images (HEIC/RAW/PNG/JPG &rarr; WebP/AVIF/JPG), PDF/Office/OCR documents, and data files strictly inside <code>/var/www/html</code> via the
+        <a href="https://converter.studio" target="_blank" rel="noopener noreferrer">Converter Studio</a>
+        <a href="https://converter.studio/developers" target="_blank" rel="noopener noreferrer">REST API</a>.
+      </p>
+    </div>
+    <div id="cs-op-credits-badge" class="cs-op-badge">Loading account...</div>
+  </div>
+
+  <div id="cs-op-status" class="cs-op-alert" hidden></div>
+
+  <div id="cs-op-quoted-box" class="cs-op-alert cs-op-warn" hidden>
+    <p id="cs-op-quoted-text"></p>
+    <button type="button" id="cs-op-confirm-btn" class="cs-op-btn">Confirm &amp; Finish Conversion</button>
+  </div>
+
+  <div class="cs-op-card">
+    <h2>Convert File</h2>
+    <form id="cs-op-convert-form">
+      <div class="cs-op-field">
+        <label for="cs-op-input">Input File (relative to <code>/var/www/html</code>)</label>
+        <input type="text" id="cs-op-input" name="input" placeholder="example.com/uploads/photo.heic" required>
+      </div>
+
+      <div class="cs-op-grid">
+        <div class="cs-op-field">
+          <label for="cs-op-to">Target Format</label>
+          <select id="cs-op-to" name="to">
+            <option value="webp">webp (Website Image)</option>
+            <option value="avif">avif (Next-Gen Image)</option>
+            <option value="jpg">jpg (Photo)</option>
+            <option value="png">png (Lossless Image)</option>
+            <option value="pdf">pdf (Document / Compress)</option>
+            <option value="docx">docx (Word)</option>
+            <option value="xlsx">xlsx (Excel)</option>
+            <option value="md">md (Markdown / OCR)</option>
+            <option value="csv">csv (Spreadsheet)</option>
+            <option value="json">json (Structured Data)</option>
+            <option value="mp4">mp4 (Compressed Video)</option>
+          </select>
+        </div>
+
+        <div class="cs-op-field">
+          <label for="cs-op-output-dir">Output Subdirectory</label>
+          <input type="text" id="cs-op-output-dir" name="output_dir" value="converted" placeholder="converted">
+        </div>
+
+        <div class="cs-op-field">
+          <label for="cs-op-max-credits">Max Credits Ceiling (0 = quote only)</label>
+          <input type="number" id="cs-op-max-credits" name="max_credits" min="0" max="100000" value="20">
+        </div>
+      </div>
+
+      <div class="cs-op-grid">
+        <div class="cs-op-field">
+          <label for="cs-op-quality">Quality</label>
+          <select id="cs-op-quality" name="quality">
+            <option value="">Default</option>
+            <option value="small">Small</option>
+            <option value="balanced">Balanced</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+
+        <div class="cs-op-field">
+          <label for="cs-op-compression">PDF Compression</label>
+          <select id="cs-op-compression" name="compression">
+            <option value="">Default</option>
+            <option value="light">Light</option>
+            <option value="balanced">Balanced</option>
+            <option value="strong">Strong</option>
+          </select>
+        </div>
+
+        <div class="cs-op-field">
+          <label for="cs-op-ocr-lang">OCR Language (optional)</label>
+          <input type="text" id="cs-op-ocr-lang" name="ocr_language" placeholder="eng" pattern="[a-z]{2,8}">
+        </div>
+      </div>
+
+      <div class="cs-op-checks">
+        <label><input type="checkbox" id="cs-op-ocr" name="ocr"> Enable OCR (scanned PDFs &amp; images)</label>
+        <label><input type="checkbox" id="cs-op-overwrite" name="overwrite"> Overwrite existing output file if present</label>
+      </div>
+
+      <button type="submit" id="cs-op-convert-btn" class="cs-op-btn">Convert File</button>
+    </form>
+  </div>
+
+  <div class="cs-op-card">
+    <div class="cs-op-row-between">
+      <h2>Site Files (<code>/var/www/html/<span id="cs-op-current-dir"></span></code>)</h2>
+      <div>
+        <button type="button" id="cs-op-up-btn" class="cs-op-btn cs-op-btn-secondary" hidden>&larr; Parent</button>
+        <button type="button" id="cs-op-refresh-btn" class="cs-op-btn cs-op-btn-secondary">Refresh</button>
+      </div>
+    </div>
+    <table class="cs-op-table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Size</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="cs-op-files-body">
+        <tr><td colspan="4" class="cs-op-muted">Loading files...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<style>
+.cs-op-wrap{max-width:960px;margin:0 auto;padding:12px 0;font-family:inherit}
+.cs-op-header,.cs-op-row-between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.cs-op-card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:18px;margin-bottom:16px}
+.cs-op-card h2{margin:0 0 12px;font-size:1.05rem}
+.cs-op-muted{color:#64748b;font-size:.9rem}
+.cs-op-badge{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:999px;padding:6px 12px;font-size:.85rem;font-weight:600}
+.cs-op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cs-op-field{margin-bottom:12px}
+.cs-op-field label{display:block;font-size:.88rem;font-weight:600;margin-bottom:4px}
+.cs-op-field input,.cs-op-field select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:.92rem}
+.cs-op-checks{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:.9rem}
+.cs-op-btn{background:#2563eb;color:#fff;border:none;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:.9rem}
+.cs-op-btn-secondary{background:#475569}
+.cs-op-btn-sm{padding:4px 10px;font-size:.82rem}
+.cs-op-alert{padding:12px 14px;border-radius:6px;margin-bottom:14px;font-size:.92rem}
+.cs-op-ok{background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46}
+.cs-op-err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b}
+.cs-op-warn{background:#fffbeb;border:1px solid #fcd34d;color:#92400e}
+.cs-op-table{width:100%;border-collapse:collapse;font-size:.9rem}
+.cs-op-table th,.cs-op-table td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}
+</style>
+<script src="{{.Plugin.Static "app.js"}}" defer></script>
+{{end}}
