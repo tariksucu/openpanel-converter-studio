@@ -15,6 +15,9 @@ if [[ -z "${VERSION}" ]]; then
     exit 1
 fi
 
+# actions.json carries the CLI inlined, refuse to package a stale one
+php "${ROOT_DIR}/tools/build-actions.php" --check
+
 DIST_DIR="${ROOT_DIR}/dist"
 OUT_FILE="${DIST_DIR}/openpanel-converter-studio-${VERSION}.tar.gz"
 PKG_FOLDER="converter-studio"

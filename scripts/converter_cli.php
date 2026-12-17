@@ -6,15 +6,18 @@ declare(strict_types=1);
 /**
  * Converter Studio CLI backend for OpenPanel plugins (v2.0.35+).
  *
- * Executed inside the user's isolated `{php}` container via OpenPanel's
- * whitelisted `actions.json` (no shell interpreter).
+ * Executed inside the user's isolated PHP container via OpenPanel's
+ * whitelisted `actions.json` (no shell interpreter). The plugin folder is not
+ * mounted in user containers, so tools/build-actions.php inlines this file into
+ * actions.json and it runs as `php -r <code> -- <command> ...`.
  *
  * - Standalone MIT PHP 8.1+ client (zero third-party dependencies)
  * - Calls the public Converter Studio REST API (https://converter.studio/developers)
  * - Sends `X-Converter-Studio-Client: openpanel/1.0.0` on every API request
  * - Strictly confined to `/var/www/html` (with component-by-component lstat symlink checks)
  * - Zero database connections or credentials
- * - Stores user API configuration with 0600 permissions outside `/var/www/html`
+ * - Stores user API configuration with 0600 permissions in /var/www/html/.converter-studio,
+ *   which is never a document root in OpenPanel and survives container recreation
  */
 
 namespace ConverterStudio\OpenPanel;
@@ -45,6 +48,8 @@ final class OpenPanelConverterCli
     public const DEFAULT_ROOT = '/var/www/html';
     public const DEFAULT_MAX_CREDITS = 20;
     public const DEFAULT_MAX_FILE_BYTES = 99614720; // 95 MB
+    // OpenPanel refuses /var/www/html itself as a docroot, so this folder is never web-served and lives on the persistent volume
+    public const CONFIG_DIR_NAME = '.converter-studio';
 
     /** Extensions unconditionally blocked from being written inside /var/www/html. */
     private const BLOCKED_WEBROOT_EXTENSIONS = [
@@ -396,7 +401,7 @@ final class OpenPanelConverterCli
 
         $startRes = $this->uploadBinary('POST', $convertUrl, $headers, $inputPath, 120);
         if (!in_array($startRes['status'], [200, 201, 202], true)) {
-            $this->throwApiHttpError($startRes['status'], $startRes['body'], $startRes['headers']);
+            $this->throwApiHttpError($startRes['status'], $startRes['body'], $startRes['headers'], $plannedTarget['relativePath']);
         }
 
         $startJson = json_decode($startRes['body'], true);
@@ -772,6 +777,7 @@ final class OpenPanelConverterCli
 
     private function resolveSafeConfigDir(?string $override): string
     {
+        $dedicated = $this->rootDir . '/' . self::CONFIG_DIR_NAME;
         $candidates = [];
         if ($override !== null && trim($override) !== '') {
             $candidates[] = trim($override);
@@ -780,30 +786,21 @@ final class OpenPanelConverterCli
         if (is_string($envCfg) && trim($envCfg) !== '') {
             $candidates[] = trim($envCfg);
         }
-        $home = getenv('HOME');
-        if (is_string($home) && trim($home) !== '' && trim($home) !== '/') {
-            $candidates[] = rtrim($home, '/') . '/.config/converter-studio';
-        }
-        $candidates[] = '/var/www/.config/converter-studio';
-        $uid = function_exists('posix_geteuid') ? (string) posix_geteuid() : (string) getmyuid();
-        $candidates[] = rtrim(sys_get_temp_dir(), '/') . '/converter-studio-openpanel-' . $uid;
+        $candidates[] = $dedicated;
 
         foreach ($candidates as $cand) {
             $norm = rtrim($cand, '/');
             if ($norm === '' || str_contains($norm, '..') || str_contains($norm, "\0")) {
                 continue;
             }
-            // NEVER store API keys inside the webroot!
-            if ($norm === $this->rootDir || str_starts_with($norm, $this->rootDir . '/')) {
-                if ($override !== null || (is_string($envCfg) && trim($envCfg) !== '')) {
-                    throw new CliException('Refusing to store API config inside /var/www/html webroot.', 'insecureConfigDir', 400);
-                }
-                continue;
+            // only the dedicated dot folder is allowed under the web root, nothing a docroot could point at
+            if ($norm !== $dedicated && ($norm === $this->rootDir || str_starts_with($norm, $this->rootDir . '/'))) {
+                throw new CliException('Refusing to store API config inside /var/www/html outside of ' . self::CONFIG_DIR_NAME . '.', 'insecureConfigDir', 400);
             }
             return $norm;
         }
 
-        throw new CliException('Could not determine a safe configuration directory outside webroot.', 'insecureConfigDir', 500);
+        throw new CliException('Could not determine a safe configuration directory.', 'insecureConfigDir', 500);
     }
 
     /**
@@ -867,8 +864,13 @@ final class OpenPanelConverterCli
         @chmod($this->configDir, 0700);
 
         $realCfg = realpath($this->configDir);
-        if ($realCfg === false || $this->isInsideRoot($realCfg)) {
+        $dedicated = $this->rootDir . '/' . self::CONFIG_DIR_NAME;
+        if ($realCfg === false || ($realCfg !== $dedicated && $this->isInsideRoot($realCfg))) {
             throw new CliException('Refusing to save API config inside webroot.', 'insecureConfigDir', 400);
+        }
+        $cfgStat = @lstat($this->configDir);
+        if ($cfgStat === false || ($cfgStat['mode'] & 0170000) !== 0040000) {
+            throw new CliException('Config directory must be a real directory, not a symlink.', 'insecureConfigDir', 400);
         }
 
         $dest = $realCfg . '/config.json';
@@ -1040,7 +1042,7 @@ final class OpenPanelConverterCli
                     CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                     CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$respHeaders, &$status): int {
                         $len = strlen($line);
-                        if (preg_match('#^HTTP/\d(?:\.\d)?\s+(\d{3})#i', $line, $m) === 1) {
+                        if (preg_match('#^HTTP/\d(?:\.\d)?\s+(\d\d\d)#i', $line, $m) === 1) {
                             $status = (int) $m[1];
                             $respHeaders = [];
                             return $len;
@@ -1222,7 +1224,7 @@ final class OpenPanelConverterCli
             if (!is_string($line)) {
                 continue;
             }
-            if (preg_match('#^HTTP/\d(?:\.\d)?\s+(\d{3})#i', $line, $m) === 1) {
+            if (preg_match('#^HTTP/\d(?:\.\d)?\s+(\d\d\d)#i', $line, $m) === 1) {
                 $status = (int) $m[1];
                 $respHeaders = [];
                 continue;
@@ -1394,8 +1396,8 @@ final class OpenPanelConverterCli
     }
 }
 
-// Direct CLI entrypoint
-if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+// runs as a script or inlined with php -r (then __FILE__ is not a real file), not when a test includes it
+if (PHP_SAPI === 'cli' && (!is_file(__FILE__) || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__)) {
     try {
         $cli = new OpenPanelConverterCli();
         $result = $cli->dispatch($argv);

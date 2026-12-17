@@ -3,6 +3,7 @@
      data-page="settings"
      data-action-save-settings="{{.Plugin.ActionURL "save_settings"}}"
      data-action-account-status="{{.Plugin.ActionURL "account_status"}}"
+     data-action-get-settings="{{.Plugin.ActionURL "get_settings"}}"
      data-action-list-formats="{{.Plugin.ActionURL "list_formats"}}">
 
   <div class="cs-op-header">
@@ -10,7 +11,7 @@
       <h1>Converter Studio — API Settings</h1>
       <p class="cs-op-muted">
         Configure your Converter Studio API key and credit ceiling. Settings are saved with owner-only
-        <code>0600</code> permissions strictly outside <code>/var/www/html</code>.
+        <code>0600</code> permissions in <code>/var/www/html/.converter-studio</code>, which is never a document root.
         Generate API keys at
         <a href="https://converter.studio/account#api-keys" target="_blank" rel="noopener noreferrer">converter.studio/account#api-keys</a>.
       </p>

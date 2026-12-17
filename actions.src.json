@@ -1,0 +1,120 @@
+{
+  "list_formats": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "list_formats",
+      "--from={from}"
+    ],
+    "params": {
+      "from": "^([a-z0-9]{1,16})?$"
+    },
+    "workdir": "/var/www/html",
+    "timeout": 20
+  },
+  "account_status": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "account_status"
+    ],
+    "params": {},
+    "workdir": "/var/www/html",
+    "timeout": 20
+  },
+  "list_files": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "list_files",
+      "--subdir={subdir}"
+    ],
+    "params": {
+      "subdir": "^([A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*)?$"
+    },
+    "workdir": "/var/www/html",
+    "timeout": 15
+  },
+  "convert_file": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "convert_file",
+      "--input={input}",
+      "--to={to}",
+      "--output-dir={output_dir}",
+      "--max-credits={max_credits}",
+      "--quality={quality}",
+      "--compression={compression}",
+      "--ocr={ocr}",
+      "--ocr-language={ocr_language}",
+      "--overwrite={overwrite}"
+    ],
+    "params": {
+      "input": "^[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*$",
+      "to": "^[a-z0-9]{1,16}$",
+      "output_dir": "^([A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*)?$",
+      "max_credits": "^[0-9]{1,6}$",
+      "quality": "^(|small|balanced|high)$",
+      "compression": "^(|light|balanced|strong)$",
+      "ocr": "^(true|false)$",
+      "ocr_language": "^([a-z]{2,8})?$",
+      "overwrite": "^(true|false)$"
+    },
+    "workdir": "/var/www/html",
+    "timeout": 300
+  },
+  "confirm_conversion": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "confirm_conversion",
+      "--id={conversion_id}",
+      "--output={output}",
+      "--overwrite={overwrite}"
+    ],
+    "params": {
+      "conversion_id": "^[A-Za-z0-9][A-Za-z0-9_-]{3,127}$",
+      "output": "^[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*$",
+      "overwrite": "^(true|false)$"
+    },
+    "workdir": "/var/www/html",
+    "timeout": 300
+  },
+  "save_settings": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "save_settings",
+      "--api-key={api_key}",
+      "--base-url={base_url}",
+      "--max-credits={max_credits}",
+      "--default-output-dir={default_output_dir}"
+    ],
+    "params": {
+      "api_key": "^([A-Za-z0-9][A-Za-z0-9_-]{7,127})?$",
+      "base_url": "^(https?://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:[0-9]{1,5})?(/[A-Za-z0-9_-]+)*/?)?$",
+      "max_credits": "^([0-9]{1,6})?$",
+      "default_output_dir": "^([A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*)*)?$"
+    },
+    "workdir": "/var/www/html",
+    "timeout": 15
+  },
+  "get_settings": {
+    "service": "{php}",
+    "command": [
+      "php",
+      "@converter_cli@",
+      "get_settings"
+    ],
+    "params": {},
+    "workdir": "/var/www/html",
+    "timeout": 15
+  }
+}

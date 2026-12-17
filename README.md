@@ -6,6 +6,8 @@ An official-format, MIT-licensed [OpenPanel](https://openpanel.com/) (v2.0.35+) 
 - **Developer & API Documentation:** [https://converter.studio/developers](https://converter.studio/developers)
 - **License:** MIT
 
+![Converter Studio in the OpenPanel user panel](screenshot.png)
+
 ## Built for OpenPanel's Container-Isolated Plugin Model
 
 OpenPanel isolates each hosting tenant inside dedicated Podman/Docker containers (`{php}`, `{webserver}`, `{mysql}`). Rather than bloating every user container image with LibreOffice, FFmpeg, Ghostscript, ImageMagick codecs, or Tesseract OCR packs, **Converter Studio for OpenPanel** runs a zero-dependency PHP 8.1+ CLI client inside the user's `{php}` container and calls the public Converter Studio REST API over HTTPS.
@@ -20,7 +22,7 @@ OpenPanel isolates each hosting tenant inside dedicated Podman/Docker containers
 - **Zero shell execution:** Every backend command in `actions.json` is an explicit argument array (`["php", "..."]`) executed directly inside the user's `{php}` container with strict RE2/PCRE regex parameter validation—rejecting `..`, `;`, `|`, `$()`, backticks, quotes, and leading `-`.
 - **Strict `/var/www/html` sandbox:** `scripts/converter_cli.php` resolves `realpath('/var/www/html')`, rejects path traversal (`..`), blocks hidden dotfiles, walks every path component with `lstat()` to refuse symlinks, and unconditionally blocks writing executable or sensitive extensions (`.php`, `.phtml`, `.phar`, `.htaccess`, `.sh`, `.cgi`, `.env`, `.key`, `.pem`) into `/var/www/html`.
 - **Zero database connections:** Never reads database credentials, never connects to `{mysql}`, and never executes SQL.
-- **0600 API key storage outside webroot:** Saves per-user settings (`config.json`, `0600`, inside a `0700` folder) strictly outside `/var/www/html` (defaulting to `~/.config/converter-studio/`). Alternatively, pass `CONVERTER_STUDIO_API_KEY` as a container environment variable so no key is written to disk.
+- **0600 API key storage outside webroot:** Saves per-user settings (`config.json`, `0600`, inside a `0700` folder) in `/var/www/html/.converter-studio/`. OpenPanel never allows `/var/www/html` itself as a document root, so the folder is not web-served, and it sits on the persistent volume so the key survives container recreation and PHP version changes. The plugin's own file browser and conversions refuse dot paths. Alternatively, pass `CONVERTER_STUDIO_API_KEY` as a container environment variable so no key is written to disk.
 - **Atomic writes & no silent overwrite:** Downloads stream into a `0600` temp file and commit atomically (`0640`), refusing to overwrite existing files unless explicitly requested.
 - **HTTPS enforced:** Refuses plain `http://` base URLs for remote hosts (`http://127.0.0.1` / `http://localhost` allowed only for local tests).
 
@@ -29,7 +31,8 @@ OpenPanel isolates each hosting tenant inside dedicated Podman/Docker containers
 ```text
 converter-studio/
 ├── readme.txt                 # OpenPanel metadata, Menu Label, Menu Section, Pages
-├── actions.json               # Whitelisted {php} container actions with strict regex params
+├── actions.src.json           # Action definitions, edit this one
+├── actions.json               # Generated: actions.src.json with converter_cli.php inlined as php -r
 ├── scripts/
 │   └── converter_cli.php      # Standalone PHP 8.1+ REST client (cURL + stream fallback)
 ├── templates/
@@ -51,17 +54,20 @@ converter-studio/
 
 ```bash
 mkdir -p /etc/openpanel/openpanel/plugins/converter-studio
-curl -fsSL https://github.com/tariksucu/openpanel-converter-studio/releases/download/v1.0.0/openpanel-converter-studio-1.0.0.tar.gz \
+curl -fsSL https://github.com/tariksucu/openpanel-converter-studio/releases/download/v1.0.1/openpanel-converter-studio-1.0.1.tar.gz \
   | tar xz --strip-components=1 -C /etc/openpanel/openpanel/plugins/converter-studio
 ```
 
-Ensure `/etc/openpanel/openpanel/plugins/converter-studio/scripts/converter_cli.php` is mounted read-only or readable inside each user's `{php}` container at `/etc/openpanel/openpanel/plugins/converter-studio/scripts/converter_cli.php`.
+No extra mounts are needed: OpenPanel does not mount the plugin folder into user containers, so `actions.json` carries `scripts/converter_cli.php` inlined and every action runs as `php -r <code> -- <command>` in the user's own PHP container.
 
 ### Option 3: Build Release Archive From Source
 
+After changing `scripts/converter_cli.php` or `actions.src.json`, regenerate `actions.json` and commit it (CI fails when it is stale):
+
 ```bash
+php tools/build-actions.php
 ./tools/build.sh
-# Produces dist/openpanel-converter-studio-1.0.0.tar.gz
+# Produces dist/openpanel-converter-studio-1.0.1.tar.gz
 ```
 
 ## Public API Calls

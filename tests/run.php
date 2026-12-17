@@ -201,7 +201,7 @@ runTest('readme.txt matches exact official OpenPanel plugin headers and page tem
     assertSame('https://converter.studio', $headers['Plugin URI'] ?? null, 'Plugin URI');
     assertSame('Converter Studio', $headers['Author'] ?? null, 'Author');
     assertSame('https://converter.studio', $headers['Author URI'] ?? null, 'Author URI');
-    assertSame('1.0.0', $headers['Version'] ?? null, 'Version');
+    assertSame('1.0.1', $headers['Version'] ?? null, 'Version');
     assertSame('MIT', $headers['License'] ?? null, 'License');
     assertSame('https://github.com/tariksucu/openpanel-converter-studio/blob/main/LICENSE', $headers['License URI'] ?? null, 'License URI');
     assertTrue(!empty($headers['Description']), 'Description non-empty');
@@ -236,7 +236,7 @@ runTest('plugins-entry.yml contains valid OpenPanel plugins.yml catalog fields',
     assertTrue(str_contains($yml, 'author: Converter Studio'), 'author field');
     assertTrue(str_contains($yml, 'author_uri: https://converter.studio'), 'author_uri field');
     assertTrue(str_contains($yml, 'uri: https://converter.studio'), 'uri field');
-    assertTrue(str_contains($yml, 'download: https://github.com/tariksucu/openpanel-converter-studio/releases/download/v1.0.0/openpanel-converter-studio-1.0.0.tar.gz'), 'download field');
+    assertTrue(str_contains($yml, 'download: https://github.com/tariksucu/openpanel-converter-studio/releases/download/v1.0.1/openpanel-converter-studio-1.0.1.tar.gz'), 'download field');
 });
 
 // ---------------------------------------------------------------------------
@@ -245,8 +245,11 @@ runTest('plugins-entry.yml contains valid OpenPanel plugins.yml catalog fields',
 runTest('actions.json enforces {php} container, no shell interpreter, and strict injection-safe param regexes', function () use ($root): void {
     $decoded = json_decode((string) file_get_contents($root . '/actions.json'), true);
     assertTrue(is_array($decoded), 'actions.json parses as JSON object');
+    foreach (json_decode((string) file_get_contents($root . '/actions.json'), false) as $actionName => $spec) {
+        assertTrue($spec->params instanceof stdClass, "{$actionName} params is a JSON object, OpenPanel rejects []");
+    }
 
-    $requiredActions = ['list_formats', 'account_status', 'list_files', 'convert_file', 'confirm_conversion', 'save_settings'];
+    $requiredActions = ['list_formats', 'account_status', 'list_files', 'convert_file', 'confirm_conversion', 'save_settings', 'get_settings'];
     foreach ($requiredActions as $act) {
         assertTrue(isset($decoded[$act]), "action {$act} exists");
     }
@@ -279,9 +282,13 @@ runTest('actions.json enforces {php} container, no shell interpreter, and strict
         assertTrue(is_int($spec['timeout'] ?? null) && $spec['timeout'] > 0 && $spec['timeout'] <= 300, "{$actionName} valid timeout");
 
         $cmd = $spec['command'] ?? null;
-        assertTrue(is_array($cmd) && count($cmd) >= 3, "{$actionName} command array");
+        assertTrue(is_array($cmd) && count($cmd) >= 5, "{$actionName} command array");
         assertSame('php', $cmd[0], "{$actionName} invokes php directly (no sh/bash)");
-        assertTrue(str_ends_with((string) $cmd[1], '/scripts/converter_cli.php'), "{$actionName} calls scripts/converter_cli.php");
+        // the plugin folder is not mounted in user containers, so the CLI rides along inline
+        assertSame('-r', $cmd[1], "{$actionName} runs the CLI with php -r");
+        assertTrue(str_contains((string) $cmd[2], 'class OpenPanelConverterCli'), "{$actionName} inlines converter_cli.php");
+        assertSame('--', $cmd[3], "{$actionName} ends php options before CLI args");
+        assertTrue(strlen((string) $cmd[2]) <= 120000, "{$actionName} inline code fits one argv string");
 
         $params = $spec['params'] ?? [];
         assertTrue(is_array($params), "{$actionName} params map");
@@ -335,6 +342,11 @@ runTest('actions.json enforces {php} container, no shell interpreter, and strict
         $regex = '~' . str_replace('~', '\\~', $pattern) . '~';
         assertTrue(preg_match($regex, $val) === 1, "Valid sample {$val} accepted by {$act}.{$param}");
     }
+});
+
+runTest('actions.json is generated from actions.src.json and the current converter_cli.php', function () use ($root): void {
+    $check = runCmd([PHP_BINARY, $root . '/tools/build-actions.php', '--check'], $root);
+    assertSame(0, $check['code'], 'build-actions --check: ' . $check['stderr']);
 });
 
 // ---------------------------------------------------------------------------
@@ -514,6 +526,7 @@ try {
             '--wait=2',
         ]);
         assertSame(2, $quoted['code'], '409 quoted exits with code 2');
+        assertSame('converted/expensive.docx', $quoted['json']['plannedOutput'] ?? null, 'quote carries the output path confirm_conversion needs');
         assertTrue(($quoted['json']['quoted'] ?? false) === true, 'quoted flag true');
         assertSame(45, $quoted['json']['credits'] ?? null, 'quoted credits=45');
         $convId = (string) ($quoted['json']['conversionId'] ?? '');
@@ -557,6 +570,43 @@ try {
             rmTree($tmpCfg);
         }
     });
+    runTest('actions.json commands run inline the way OpenPanel execs them', function () use ($root, $baseEnv, $webRoot, $mock, $apiKey): void {
+        $actions = json_decode((string) file_get_contents($root . '/actions.json'), true);
+        $run = static function (string $name, array $params, array $env = []) use ($actions, $baseEnv, $webRoot): array {
+            $cmd = array_map(static fn (string $arg): string => (string) preg_replace_callback(
+                '/\{([a-z0-9_]+)\}/',
+                static fn (array $m): string => $params[$m[1]] ?? '',
+                $arg
+            ), $actions[$name]['command']);
+            $cmd[0] = PHP_BINARY;
+            $res = runCmd($cmd, $webRoot, array_merge($baseEnv, $env));
+            return ['code' => $res['code'], 'json' => json_decode(trim($res['stdout']), true), 'stdout' => $res['stdout'] . $res['stderr']];
+        };
+
+        $settings = $run('get_settings', []);
+        assertSame(0, $settings['code'], 'inline get_settings: ' . $settings['stdout']);
+        assertTrue(($settings['json']['settings']['has_api_key'] ?? false) === true, 'inline get_settings reads saved config');
+
+        $list = $run('list_files', ['subdir' => 'example.com/uploads']);
+        assertSame(0, $list['code'], 'inline list_files: ' . $list['stdout']);
+        assertSame('example.com/uploads', $list['json']['subdir'] ?? null, 'inline list_files subdir');
+
+        $fmts = $run('list_formats', ['from' => 'heic']);
+        assertSame(0, $fmts['code'], 'inline list_formats: ' . $fmts['stdout']);
+
+        // without an override the key lands in the dedicated dot folder under the web root and stays hidden
+        $env = $baseEnv;
+        unset($env['CONVERTER_STUDIO_CONFIG_DIR']);
+        $saved = $run('save_settings', ['api_key' => $apiKey, 'base_url' => $mock['baseUrl'], 'max_credits' => '', 'default_output_dir' => ''], ['CONVERTER_STUDIO_CONFIG_DIR' => '']);
+        assertSame(0, $saved['code'], 'inline save_settings to default dir: ' . $saved['stdout']);
+        assertSame(0600, fileperms($webRoot . '/.converter-studio/config.json') & 0777, 'default config is 0600');
+        assertSame(0700, fileperms($webRoot . '/.converter-studio') & 0777, 'default config dir is 0700');
+        $root2 = $run('list_files', ['subdir' => ''], ['CONVERTER_STUDIO_CONFIG_DIR' => '']);
+        $names = array_map(static fn (array $e): string => $e['name'], $root2['json']['entries'] ?? []);
+        assertTrue(!in_array('.converter-studio', $names, true), 'config folder hidden from list_files');
+        $steal = $run('convert_file', ['input' => '.converter-studio/config.json', 'to' => 'txt', 'output_dir' => '', 'max_credits' => '1', 'quality' => '', 'compression' => '', 'ocr' => 'false', 'ocr_language' => '', 'overwrite' => 'false'], ['CONVERTER_STUDIO_CONFIG_DIR' => '']);
+        assertSame('pathViolation', $steal['json']['code'] ?? null, 'config file cannot be sent for conversion');
+    });
 } finally {
     stopMockServer($mock);
     rmTree($sandbox);
@@ -565,11 +615,11 @@ try {
 // ---------------------------------------------------------------------------
 // 5. Packaging (tools/build.sh) Verification
 // ---------------------------------------------------------------------------
-runTest('tools/build.sh builds clean dist/openpanel-converter-studio-1.0.0.tar.gz archive', function () use ($root): void {
+runTest('tools/build.sh builds clean dist/openpanel-converter-studio-1.0.1.tar.gz archive', function () use ($root): void {
     $build = runCmd(['bash', $root . '/tools/build.sh'], $root);
     assertSame(0, $build['code'], "tools/build.sh failed: {$build['stderr']} {$build['stdout']}");
 
-    $tarball = $root . '/dist/openpanel-converter-studio-1.0.0.tar.gz';
+    $tarball = $root . '/dist/openpanel-converter-studio-1.0.1.tar.gz';
     assertTrue(is_file($tarball), 'built tarball exists');
 
     $list = runCmd(['tar', '-tzf', $tarball]);

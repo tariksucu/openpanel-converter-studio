@@ -12,35 +12,40 @@
     return meta ? (meta.getAttribute('content') || '') : '';
   }
 
+  // OpenPanel reads params from a form body and answers {ok, exit_code, output, json, error}
   async function callAction(url, payload) {
+    const body = new URLSearchParams();
+    Object.keys(payload || {}).forEach(function (k) {
+      body.append(k, payload[k] == null ? '' : String(payload[k]));
+    });
     const resp = await fetch(url, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
         'X-CSRF-Token': getCsrfToken()
       },
-      body: JSON.stringify(payload || {})
+      body: body
     });
     const text = await resp.text();
     let envelope = null;
     try {
       envelope = JSON.parse(text);
     } catch (_e) {
-      throw new Error('Unexpected response from OpenPanel action runner.');
+      throw new Error(text.trim() || 'Unexpected response from OpenPanel action runner.');
     }
-    // OpenPanel action responses wrap stdout or return JSON directly
-    const rawStdout = typeof envelope.stdout === 'string' ? envelope.stdout.trim() : null;
-    if (rawStdout) {
+    if (envelope && envelope.json && typeof envelope.json === 'object') {
+      return envelope.json;
+    }
+    // json is only filled on exit 0, failed runs still print the CLI's JSON to output
+    const output = envelope && typeof envelope.output === 'string' ? envelope.output.trim() : '';
+    if (output) {
       try {
-        return JSON.parse(rawStdout);
+        return JSON.parse(output);
       } catch (_e) {
-        throw new Error(rawStdout || envelope.stderr || 'Action failed.');
+        return { ok: false, message: output };
       }
     }
-    if (!resp.ok && envelope && envelope.error) {
-      throw new Error(String(envelope.error));
-    }
-    return envelope;
+    return { ok: false, message: (envelope && envelope.error) || 'Action failed (HTTP ' + resp.status + ').' };
   }
 
   const statusBox = document.getElementById('cs-op-status');
@@ -64,26 +69,35 @@
     const details = document.getElementById('cs-op-account-details');
     const maskedEl = document.getElementById('cs-op-masked-key');
 
+    function fillSettings(settings) {
+      if (!settings) return;
+      if (maskedEl) maskedEl.textContent = settings.api_key_masked || '(not configured)';
+      const baseInput = document.getElementById('cs-op-base-url');
+      const maxInput = document.getElementById('cs-op-settings-max-credits');
+      const dirInput = document.getElementById('cs-op-settings-out-dir');
+      if (baseInput && settings.base_url) baseInput.value = settings.base_url;
+      if (maxInput && typeof settings.max_credits === 'number') maxInput.value = String(settings.max_credits);
+      if (dirInput && settings.default_output_dir) dirInput.value = settings.default_output_dir;
+    }
+
     async function refreshStatus() {
       try {
+        const saved = await callAction(root.dataset.actionGetSettings, {});
+        if (saved && saved.ok) fillSettings(saved.settings);
+        if (!saved || !saved.ok || !saved.settings || !saved.settings.has_api_key) {
+          if (details && saved && !saved.ok) details.textContent = saved.message || '';
+          return;
+        }
         const res = await callAction(root.dataset.actionAccountStatus, {});
         if (res && res.ok) {
-          if (maskedEl && res.settings) maskedEl.textContent = res.settings.api_key_masked || '(configured)';
-          if (res.settings) {
-            const baseInput = document.getElementById('cs-op-base-url');
-            const maxInput = document.getElementById('cs-op-settings-max-credits');
-            const dirInput = document.getElementById('cs-op-settings-out-dir');
-            if (baseInput && res.settings.base_url) baseInput.value = res.settings.base_url;
-            if (maxInput && typeof res.settings.max_credits === 'number') maxInput.value = String(res.settings.max_credits);
-            if (dirInput && res.settings.default_output_dir) dirInput.value = res.settings.default_output_dir;
-          }
+          fillSettings(res.settings);
           if (details && res.account) {
             details.textContent =
               'Plan: ' + (res.account.plan || 'unknown') +
               ' | Credits remaining: ' + String(res.account.credits ?? 0);
           }
-        } else if (maskedEl) {
-          maskedEl.textContent = '(not configured)';
+        } else if (details) {
+          details.textContent = (res && res.message) || 'Account check failed.';
         }
       } catch (err) {
         if (maskedEl) maskedEl.textContent = '(not configured)';
@@ -107,7 +121,7 @@
           }
           document.getElementById('cs-op-api-key').value = '';
           if (maskedEl && res.settings) maskedEl.textContent = res.settings.api_key_masked;
-          showStatus('Settings saved securely outside /var/www/html (0600).', false);
+          showStatus('Settings saved (0600, in /var/www/html/.converter-studio, never web-served).', false);
         } catch (err) {
           showStatus(err.message, true);
         }
@@ -163,7 +177,7 @@
       if (res && res.ok && res.account) {
         creditsBadge.textContent = (res.account.plan || 'plan') + ' · ' + String(res.account.credits ?? 0) + ' credits';
       } else {
-        creditsBadge.textContent = 'API key not set';
+        creditsBadge.textContent = res && res.code === 'missingApiKey' ? 'API key not set' : 'API key not working';
       }
     } catch (_e) {
       creditsBadge.textContent = 'API key not set';
